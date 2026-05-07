@@ -15,7 +15,6 @@
         .section-hidden { display: none; }
         .sidebar-transition { transition: transform 0.3s ease-in-out; }
         
-        /* Invoice Modal Styles */
         .invoice-modal {
             display: none;
             position: fixed;
@@ -126,6 +125,10 @@
             animation: slideUp 0.3s ease, fadeOut 0.5s ease 3s forwards;
         }
         
+        .error-toast {
+            background: #ef4444;
+        }
+        
         @keyframes slideUp {
             from { bottom: 0; opacity: 0; }
             to { bottom: 30px; opacity: 1; }
@@ -134,12 +137,56 @@
         @keyframes fadeOut {
             to { opacity: 0; visibility: hidden; }
         }
+        
+        .signature-img {
+            max-height: 60px;
+            max-width: 200px;
+            object-fit: contain;
+        }
+        
+        .loading-spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid white;
+            border-radius: 50%;
+            border-top-color: transparent;
+            animation: spin 0.6s linear infinite;
+            margin-right: 8px;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        /* Order Success Page */
+        .order-success {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.8);
+            z-index: 200;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        .order-success-content {
+            background: white;
+            padding: 40px;
+            border-radius: 30px;
+            text-align: center;
+            max-width: 400px;
+            animation: modalSlideIn 0.3s ease;
+        }
     </style>
 </head>
 <body class="bg-amber-50">
 
     <!-- Navigation -->
-    <nav class="bg-white shadow-md py-4 px-6 sticky top-0 z-50 flex justify-between items-center flex-wrap gap-3 no-print">
+    <nav class="bg-white shadow-md py-4 px-6 sticky top-0 z-50 flex justify-between items-center flex-wrap gap-3">
         <div class="flex items-center gap-4">
             <button onclick="toggleSidebar()" class="text-2xl text-amber-800 hover:scale-105 transition"><i class="fas fa-bars"></i></button>
             <div class="text-2xl font-bold text-amber-600 cursor-pointer" onclick="showSection('home')">PureHoney<span class="text-amber-800">BD</span></div>
@@ -236,13 +283,11 @@
         </form>
     </div>
 
-    <!-- Invoice Modal - Shows after order submission -->
+    <!-- Invoice Modal -->
     <div id="invoice-modal" class="invoice-modal">
         <div class="invoice-modal-content">
             <span class="close-modal" onclick="closeInvoiceModal()">&times;</span>
-            <div id="invoice-display" class="invoice-container">
-                <!-- Invoice will be dynamically inserted here -->
-            </div>
+            <div id="invoice-display" class="invoice-container"></div>
             <div style="text-align: center; margin-top: 20px; padding-top: 15px; border-top: 1px solid #e5e7eb;">
                 <button onclick="downloadInvoiceAsJPG()" class="download-btn">
                     <i class="fas fa-camera"></i> জেপিজি হিসেবে ডাউনলোড করুন
@@ -255,9 +300,26 @@
     </div>
 
     <script>
+        // ========== GOOGLE APPS SCRIPT URL ==========
+        const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz2HTVf1gLsuTIkUke7vrpVonF9t_Erhw2PVZFZi9vHWh2BpkJcmEy4ZzPAJpHkGu5m/exec';
+        
+        // ========== SIGNATURE IMAGE ==========
+        const SIGNATURE_URL = 'https://drive.google.com/uc?export=download&id=13yhUs6kdAUWWrrUlynPsZ6v9JjuG5VNY';
+        const FALLBACK_SIGNATURE = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 60'%3E%3Cpath d='M10,40 Q30,20 50,35 Q70,50 90,30 Q110,10 130,35 Q150,60 170,30 Q185,15 195,25' stroke='%2392400e' fill='none' stroke-width='2'/%3E%3Ctext x='40' y='55' font-size='10' fill='%2378350f'%3EMehedi Hasan%3C/text%3E%3C/svg%3E`;
+        
+        let signatureImageUrl = FALLBACK_SIGNATURE;
+        
+        function loadSignatureImage() {
+            const img = new Image();
+            img.crossOrigin = 'Anonymous';
+            img.onload = function() { signatureImageUrl = SIGNATURE_URL; };
+            img.onerror = function() { signatureImageUrl = FALLBACK_SIGNATURE; };
+            img.src = SIGNATURE_URL;
+        }
+        loadSignatureImage();
+        
         // ========== DATA & STATE ==========
         let cart = [];
-        let currentInvoiceHTML = '';
         
         const products = [
             { id: 1, name: 'সরিষা ফুলের মধু', price: 900, icon: '🍯' },
@@ -312,7 +374,7 @@
             if(existing) existing.qty += 1;
             else cart.push({ id: product.id, name: product.name, price: product.price, qty: 1 });
             updateCartUI();
-            showToast('✅ কার্টে যুক্ত হয়েছে');
+            showToast('✅ কার্টে যুক্ত হয়েছে', 'success');
         }
 
         function changeQty(id, delta) {
@@ -324,9 +386,9 @@
             updateCartUI();
         }
 
-        function showToast(message) {
+        function showToast(message, type = 'success') {
             const toast = document.createElement('div');
-            toast.className = 'success-toast';
+            toast.className = `success-toast ${type === 'error' ? 'error-toast' : ''}`;
             toast.innerHTML = message;
             document.body.appendChild(toast);
             setTimeout(() => toast.remove(), 3000);
@@ -351,34 +413,77 @@
         }
 
         function toggleCart() { document.getElementById('cart-sidebar').classList.toggle('hidden'); updateCartUI(); }
-        function openOrderModal() { if(cart.length === 0) { showToast("কার্ট খালি! পণ্য যুক্ত করুন।"); return; } document.getElementById('order-modal').classList.remove('hidden'); }
+        function openOrderModal() { if(cart.length === 0) { showToast("কার্ট খালি! পণ্য যুক্ত করুন।", 'error'); return; } document.getElementById('order-modal').classList.remove('hidden'); }
         function closeOrderModal() { document.getElementById('order-modal').classList.add('hidden'); }
         
         function trackOrder() {
             const trackId = document.getElementById('track-input').value.trim();
             const resultDiv = document.getElementById('track-result');
             if (!trackId) { resultDiv.innerText = "অর্ডার আইডি দিন"; return; }
-            if(trackId.toUpperCase().startsWith('HB') && trackId.length >= 3) resultDiv.innerHTML = `✅ অর্ডার ${trackId} প্রক্রিয়াধীন। ২-৩ দিনের মধ্যে ডেলিভারি হবে।`;
-            else resultDiv.innerHTML = `❌ "${trackId}" সঠিক অর্ডার আইডি নয়।`;
+            resultDiv.innerHTML = `ℹ️ অর্ডার ${trackId} আমাদের রেকর্ডে সংরক্ষিত আছে। বিস্তারিত জানতে হেল্পলাইনে যোগাযোগ করুন।`;
         }
 
-        // ========== INVOICE GENERATION FUNCTION ==========
+        // ========== SEND DATA TO GOOGLE SHEET (Matches your doPost function) ==========
+        async function saveOrderToGoogleSheet(orderData) {
+            const { orderID, name, phone, address, items, total } = orderData;
+            
+            // Format data exactly as your doPost function expects
+            const postData = {
+                orderID: orderID,
+                name: name,
+                phone: phone,
+                address: address,
+                items: items,
+                total: total
+            };
+            
+            try {
+                const response = await fetch(SCRIPT_URL, {
+                    method: 'POST',
+                    mode: 'no-cors', // This prevents CORS issues
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(postData)
+                });
+                console.log('Order sent to Google Sheet:', orderID, postData);
+                return true;
+            } catch (error) {
+                console.error('Error saving to Google Sheet:', error);
+                return false;
+            }
+        }
+
+        // ========== INVOICE GENERATION ==========
         function generateInvoiceHTML(orderData) {
-            const { orderID, name, phone, address, subtotal, deliveryCharge, finalTotal, cartItems } = orderData;
+            const { orderID, name, phone, address, items, total, cartItems, deliveryCharge, subtotal } = orderData;
             const today = new Date();
             const formattedDate = today.toLocaleDateString('bn-BD', { year: 'numeric', month: 'long', day: 'numeric' });
             
+            // Use cartItems if available (for detailed breakdown), otherwise use items string
             let productsHTML = '';
-            cartItems.forEach(item => {
-                productsHTML += `
+            if (cartItems && cartItems.length > 0) {
+                cartItems.forEach(item => {
+                    productsHTML += `
+                        <tr>
+                            <td style="padding: 10px 12px; border: 1px solid #e2e8f0;">🍯 ${item.name}</td>
+                            <td style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: center;">${item.qty} কেজি</td>
+                            <td style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: right;">${item.price.toLocaleString()} ৳</td>
+                            <td style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: right; font-weight: 600;">${(item.price * item.qty).toLocaleString()} ৳</td>
+                        </tr>
+                    `;
+                });
+            } else {
+                productsHTML = `
                     <tr>
-                        <td style="padding: 10px 12px; border: 1px solid #e2e8f0;">🍯 ${item.name}</td>
-                        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: center;">${item.qty} কেজি</td>
-                        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: right;">${item.price.toLocaleString()} ৳</td>
-                        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: right; font-weight: 600;">${(item.price * item.qty).toLocaleString()} ৳</td>
+                        <td colspan="4" style="padding: 10px 12px; text-align: center;">${items}</td>
                     </tr>
                 `;
-            });
+            }
+            
+            const displaySubtotal = subtotal || (total - (deliveryCharge || 60));
+            const displayDelivery = deliveryCharge || 60;
+            const displayTotal = total || (displaySubtotal + displayDelivery);
             
             return `
                 <div style="text-align: center; margin-bottom: 24px; border-bottom: 3px solid #f59e0b; padding-bottom: 16px;">
@@ -418,29 +523,27 @@
                     <thead>
                         <tr style="background-color: #fffbeb; color: #92400e;">
                             <th style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: left; width: 50%;">পণ্যের বিবরণ</th>
-                            <th style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: center; width: 20%;">পরিমাণ (কেজি)</th>
+                            <th style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: center; width: 20%;">পরিমাণ</th>
                             <th style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: right; width: 15%;">একক মূল্য</th>
                             <th style="padding: 10px 12px; border: 1px solid #e2e8f0; text-align: right; width: 15%;">মোট মূল্য</th>
                         </tr>
                     </thead>
-                    <tbody>
-                        ${productsHTML}
-                    </tbody>
+                    <tbody>${productsHTML}</tbody>
                 </table>
 
                 <div style="display: flex; justify-content: flex-end; margin: 20px 0 30px 0;">
                     <div style="width: 280px; background: #fffbeb; padding: 18px 20px; border-radius: 16px; border: 1px solid #fed7aa;">
                         <div style="display: flex; justify-content: space-between; font-size: 15px; margin-bottom: 10px;">
                             <span>উপ-মোট:</span>
-                            <span><strong>${subtotal.toLocaleString()}</strong> ৳</span>
+                            <span><strong>${displaySubtotal.toLocaleString()}</strong> ৳</span>
                         </div>
                         <div style="display: flex; justify-content: space-between; font-size: 15px; margin-bottom: 12px; border-bottom: 2px dashed #fcd34d; padding-bottom: 10px;">
                             <span>ডেলিভারি চার্জ:</span>
-                            <span><strong>${deliveryCharge}</strong> ৳</span>
+                            <span><strong>${displayDelivery}</strong> ৳</span>
                         </div>
                         <div style="display: flex; justify-content: space-between; font-size: 20px; font-weight: 800; color: #b45309; margin-top: 5px;">
                             <span>সর্বমোট বিল:</span>
-                            <span>${finalTotal.toLocaleString()} ৳</span>
+                            <span>${displayTotal.toLocaleString()} ৳</span>
                         </div>
                     </div>
                 </div>
@@ -452,10 +555,7 @@
                     </div>
                     <div style="text-align: center;">
                         <div style="margin-bottom: 5px;">
-                            <svg width="120" height="40" viewBox="0 0 120 40">
-                                <path d="M10,30 Q30,15 50,25 Q70,35 90,20 Q110,5 115,15" stroke="#92400e" fill="none" stroke-width="1.5"/>
-                                <text x="35" y="38" font-size="8" fill="#78350f">মেহেদী হাসান</text>
-                            </svg>
+                            <img src="${signatureImageUrl}" alt="স্বাক্ষর" class="signature-img" style="max-height: 60px; max-width: 180px;" onerror="this.src='${FALLBACK_SIGNATURE}'">
                         </div>
                         <div style="border-top: 1px solid #92400e; padding-top: 4px; font-size: 11px; font-weight: 600; color: #78350f;">কর্তৃপক্ষের স্বাক্ষর</div>
                     </div>
@@ -464,10 +564,9 @@
             `;
         }
 
-        // ========== SHOW INVOICE MODAL ==========
         function showInvoiceModal(orderData) {
-            currentInvoiceHTML = generateInvoiceHTML(orderData);
-            document.getElementById('invoice-display').innerHTML = currentInvoiceHTML;
+            const invoiceHTML = generateInvoiceHTML(orderData);
+            document.getElementById('invoice-display').innerHTML = invoiceHTML;
             document.getElementById('invoice-modal').style.display = 'flex';
         }
 
@@ -475,38 +574,46 @@
             document.getElementById('invoice-modal').style.display = 'none';
         }
 
-        // ========== DOWNLOAD AS JPG ==========
         async function downloadInvoiceAsJPG() {
             const invoiceElement = document.getElementById('invoice-display');
             
-            // Show loading
-            const downloadBtn = event.target;
-            const originalText = downloadBtn.innerHTML;
-            downloadBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> প্রস্তুত হচ্ছে...';
-            downloadBtn.disabled = true;
+            const btns = document.querySelectorAll('.download-btn');
+            let downloadBtn = null;
+            for(let btn of btns) {
+                if(btn.innerHTML && btn.innerHTML.includes('জেপিজি')) {
+                    downloadBtn = btn;
+                    break;
+                }
+            }
             
-            try {
-                const canvas = await html2canvas(invoiceElement, {
-                    scale: 3,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    useCORS: true
-                });
+            if(downloadBtn) {
+                const originalText = downloadBtn.innerHTML;
+                downloadBtn.innerHTML = '<span class="loading-spinner"></span> প্রস্তুত হচ্ছে...';
+                downloadBtn.disabled = true;
                 
-                const image = canvas.toDataURL('image/jpeg', 1.0);
-                const link = document.createElement('a');
-                const orderId = document.querySelector('#invoice-display .invoice-container span')?.innerText || 'Invoice';
-                link.download = `PureHoneyBD_Invoice_${Date.now()}.jpg`;
-                link.href = image;
-                link.click();
-                
-                showToast('📸 ইনভয়েস জেপিজি হিসেবে ডাউনলোড হয়েছে!');
-            } catch (error) {
-                console.error('Error:', error);
-                showToast('❌ ডাউনলোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
-            } finally {
-                downloadBtn.innerHTML = originalText;
-                downloadBtn.disabled = false;
+                try {
+                    const canvas = await html2canvas(invoiceElement, {
+                        scale: 3,
+                        backgroundColor: '#ffffff',
+                        logging: false,
+                        useCORS: true,
+                        allowTaint: false
+                    });
+                    
+                    const image = canvas.toDataURL('image/jpeg', 1.0);
+                    const link = document.createElement('a');
+                    link.download = `PureHoneyBD_Invoice_${Date.now()}.jpg`;
+                    link.href = image;
+                    link.click();
+                    
+                    showToast('📸 ইনভয়েস জেপিজি হিসেবে ডাউনলোড হয়েছে!', 'success');
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('❌ ডাউনলোড করতে সমস্যা হয়েছে।', 'error');
+                } finally {
+                    downloadBtn.innerHTML = originalText;
+                    downloadBtn.disabled = false;
+                }
             }
         }
 
@@ -516,11 +623,12 @@
             const name = document.getElementById('cust-name').value.trim();
             const phone = document.getElementById('cust-phone').value.trim();
             const address = document.getElementById('cust-address').value.trim();
-            if(!name || !phone || !address) { showToast("নাম, মোবাইল ও ঠিকানা পূরণ করুন"); return; }
-            if(cart.length === 0) { showToast("কার্ট খালি"); return; }
+            if(!name || !phone || !address) { showToast("নাম, মোবাইল ও ঠিকানা পূরণ করুন", 'error'); return; }
+            if(cart.length === 0) { showToast("কার্ট খালি", 'error'); return; }
             
             const btn = document.getElementById('submit-btn');
-            btn.disabled = true; btn.innerText = "অর্ডার হচ্ছে...";
+            btn.disabled = true; 
+            btn.innerHTML = '<span class="loading-spinner"></span> অর্ডার হচ্ছে...';
             
             const orderID = "HB" + Math.floor(1000 + Math.random() * 9000);
             const delRadio = document.querySelector('input[name="del-charge"]:checked');
@@ -529,9 +637,30 @@
             cart.forEach(item => { subtotal += (item.price * item.qty); });
             const finalTotal = subtotal + deliveryCharge;
             
+            // Format items string for Google Sheet
+            const itemsString = cart.map(item => `${item.name} x${item.qty} (${item.price * item.qty}৳)`).join(', ');
+            
             const orderData = {
-                orderID, name, phone, address, subtotal, deliveryCharge, finalTotal, cartItems: [...cart]
+                orderID: orderID,
+                name: name,
+                phone: phone,
+                address: address,
+                items: itemsString,
+                total: finalTotal,
+                cartItems: [...cart],
+                subtotal: subtotal,
+                deliveryCharge: deliveryCharge
             };
+            
+            // Send to Google Sheet using your doPost format
+            await saveOrderToGoogleSheet({
+                orderID: orderID,
+                name: name,
+                phone: phone,
+                address: address,
+                items: itemsString,
+                total: finalTotal
+            });
             
             // Show invoice modal
             showInvoiceModal(orderData);
@@ -543,9 +672,10 @@
             document.getElementById('cart-sidebar').classList.add('hidden');
             document.getElementById('order-form').reset();
             
-            showToast(`🎉 অর্ডার নিশ্চিত হয়েছে! (আইডি: ${orderID})`);
+            showToast(`🎉 অর্ডার নিশ্চিত হয়েছে! (আইডি: ${orderID})`, 'success');
             
-            btn.disabled = false; btn.innerText = "অর্ডার নিশ্চিত করুন";
+            btn.disabled = false; 
+            btn.innerHTML = "অর্ডার নিশ্চিত করুন";
         });
 
         // Initialize
@@ -556,10 +686,18 @@
             document.querySelectorAll('input[name="del-charge"]').forEach(r => r.addEventListener('change', () => updateCartUI()));
         });
         
-        window.toggleSidebar = toggleSidebar; window.showSection = showSection; window.toggleCart = toggleCart;
-        window.addToCart = addToCart; window.changeQty = changeQty; window.updateCart = updateCartUI;
-        window.openOrderModal = openOrderModal; window.closeOrderModal = closeOrderModal; window.trackOrder = trackOrder;
-        window.closeInvoiceModal = closeInvoiceModal; window.downloadInvoiceAsJPG = downloadInvoiceAsJPG;
+        // Expose functions globally
+        window.toggleSidebar = toggleSidebar; 
+        window.showSection = showSection; 
+        window.toggleCart = toggleCart;
+        window.addToCart = addToCart; 
+        window.changeQty = changeQty; 
+        window.updateCart = updateCartUI;
+        window.openOrderModal = openOrderModal; 
+        window.closeOrderModal = closeOrderModal; 
+        window.trackOrder = trackOrder;
+        window.closeInvoiceModal = closeInvoiceModal; 
+        window.downloadInvoiceAsJPG = downloadInvoiceAsJPG;
     </script>
 </body>
 </html>
